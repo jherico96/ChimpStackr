@@ -86,6 +86,7 @@ class Result:
         self.seconds = seconds
         self.crop = crop            # (top, bottom, left, right) or None
         self.exported_to = None
+        self.icc_profile = None
         self.created = time.time()
 
     @property
@@ -945,6 +946,8 @@ class Window(qtw.QMainWindow):
 
         def job(signals):
             import src.compute as compute
+            from src.tiff_export import common_rgb_profile
+            self._stack_profile = common_rgb_profile(algo.image_paths)
             # background speed measuring stops for the stack (src.compute)
             with compute.yield_to_stack():
                 decision = algo.resolve_device()
@@ -1010,6 +1013,7 @@ class Window(qtw.QMainWindow):
         cfg = algo.config
         r = Result(algo.output_image, cfg.stacking_method, self._stack_aligned,
                    len(self.frames()), seconds, crop)
+        r.icc_profile = self._stack_profile
         d = algo.device_decision
         r.device = ("GPU" if d.use_gpu else "CPU") if d is not None else ""
         self.results.insert(0, r)
@@ -1030,7 +1034,7 @@ class Window(qtw.QMainWindow):
         r = self.current_result or (self.results[0] if self.results else None)
         if r is None or self._stacking_active:
             return
-        dialog = Export.ExportDialog(r.image.shape, self)
+        dialog = Export.ExportDialog(r.image.shape, self, has_profile=bool(r.icc_profile))
         if dialog.exec() != qtw.QDialog.Accepted:
             return
         opts = dialog.options()
@@ -1040,7 +1044,8 @@ class Window(qtw.QMainWindow):
         qtw.QApplication.setOverrideCursor(qtc.Qt.WaitCursor)
         try:
             Export.write_image(path, r.image, opts["fmt"], opts["bit_depth"], opts["quality"],
-                               opts["compression"])
+                               opts["compression"], tiff_compression=opts["tiff_compression"],
+                               icc_profile=r.icc_profile if opts["embed_icc"] else None)
         except Exception as exc:
             qtw.QApplication.restoreOverrideCursor()
             qtw.QMessageBox.critical(self, "Export failed", f"Couldn't write {os.path.basename(path)}.\n\n{exc}")
@@ -1076,7 +1081,9 @@ class Window(qtw.QMainWindow):
         try:
             Export.write_image(base + ".jpg", r.image, "JPG", 8, 95)
             Export.write_image(base + ".png", r.image, "PNG", 16, compression=4)
-            Export.write_image(base + ".tif", r.image, "TIFF", 16)
+            mode, embed = Export.tiff_preferences(self.qs)
+            Export.write_image(base + ".tif", r.image, "TIFF", 16, tiff_compression=mode,
+                               icc_profile=r.icc_profile if embed else None)
         except Exception as exc:
             qtw.QApplication.restoreOverrideCursor()
             qtw.QMessageBox.critical(self, "Export failed", str(exc))

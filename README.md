@@ -30,6 +30,16 @@ Open-source focus stacking application for Windows, macOS, and Linux.
 
 Drop a folder of frames onto the window (or **Add Images…**), pick a method in the inspector on the right, and press **Stack**. Results appear under *Results* in the sidebar; **Export…** saves JPEG, PNG, TIFF or OpenEXR (16-bit PNG/TIFF keep the full precision of the stack).
 
+For Nikon NX Studio, select **TIFF**, **16-bit** and **None (Maximum Compatibility)**.
+Turn off **Auto-crop** before stacking to keep the full frame. LZW is also available.
+The dialog remembers your choices. **Embed ICC Color Profile** preserves a common
+RGB profile when all supported inputs have identical profile bytes. Missing or
+conflicting profiles leave the TIFF untagged. ChimpStackr does not convert mixed
+color spaces, so develop all frames in the same color space before stacking.
+
+The CLI uses uncompressed TIFF by default. Use `--bit-depth 16` for 16-bit samples,
+`--tiff-compression lzw` for LZW or `--no-embed-icc` to omit the shared profile.
+
 | Action | macOS | Windows / Linux |
 |---|---|---|
 | Add images / folder | ⌘O / ⇧⌘O | Ctrl+O / Ctrl+Shift+O |

@@ -10,6 +10,7 @@ import PySide6.QtCore as qtc
 import PySide6.QtWidgets as qtw
 
 import src.settings as settings
+from src.tiff_export import write_tiff
 
 FORMATS = [
     # key, label, extension, bit depths
@@ -44,9 +45,14 @@ def encode(image, fmt, bit_depth=8, quality=95, compression=4):
     return out, []
 
 
-def write_image(path, image, fmt, bit_depth=8, quality=95, compression=4):
+def write_image(path, image, fmt, bit_depth=8, quality=95, compression=4,
+                *, tiff_compression="none", icc_profile=None):
     """Write the export; raises on failure."""
+    if fmt == "TIFF" and bit_depth not in (8, 16):
+        raise ValueError("TIFF supports 8 or 16 bits per channel")
     data, params = encode(image, fmt, bit_depth, quality, compression)
+    if fmt == "TIFF":
+        return write_tiff(path, data, tiff_compression, icc_profile)
     try:
         ok, buf = cv2.imencode("." + _BY_KEY[fmt][2], data, params)
     except cv2.error as exc:
@@ -58,8 +64,14 @@ def write_image(path, image, fmt, bit_depth=8, quality=95, compression=4):
         f.write(buf.tobytes())
 
 
+def tiff_preferences(qs):
+    compression = qs.value("export/tiff_compression", "none")
+    return ("lzw" if compression == "lzw" else "none",
+            qs.value("export/embed_icc", True, type=bool))
+
+
 class ExportDialog(qtw.QDialog):
-    def __init__(self, image_shape, parent=None):
+    def __init__(self, image_shape, parent=None, *, has_profile=False):
         super().__init__(parent)
         self.setWindowTitle("Export Image")
         self.setMinimumWidth(400)
@@ -113,6 +125,18 @@ class ExportDialog(qtw.QDialog):
         form.addRow("Compression", self.compression)
         self.compression_label = form.labelForField(self.compression)
 
+        mode, embed = tiff_preferences(qs)
+        self.tiff_compression = qtw.QComboBox()
+        self.tiff_compression.addItem("None (Maximum Compatibility)", "none")
+        self.tiff_compression.addItem("LZW", "lzw")
+        self.tiff_compression.setCurrentIndex(self.tiff_compression.findData(mode))
+        form.addRow("Compression", self.tiff_compression)
+        self.tiff_label = form.labelForField(self.tiff_compression)
+        self.embed_icc = qtw.QCheckBox("Embed ICC Color Profile")
+        self.embed_icc.setChecked(embed and has_profile)
+        self.embed_icc.setEnabled(has_profile)
+        form.addRow("", self.embed_icc)
+
         layout.addLayout(form)
         self.note = qtw.QLabel()
         self.note.setObjectName("Hint")
@@ -147,10 +171,14 @@ class ExportDialog(qtw.QDialog):
         for widget, on in ((self.quality_row, key == "JPG"), (self.quality_label, key == "JPG"),
                            (self.compression, key == "PNG"), (self.compression_label, key == "PNG")):
             widget.setVisible(on)
+        for widget in (self.tiff_compression, self.tiff_label, self.embed_icc):
+            widget.setVisible(key == "TIFF")
         self.note.setText({
             "JPG": "Best for sharing. 8-bit, lossy.",
             "PNG": "Lossless. 16-bit keeps the full precision of the stack.",
-            "TIFF": "Lossless, for editing in Lightroom, Photoshop or Capture One.",
+            "TIFF": "Use None for Nikon NX Studio." + (
+                "" if self.embed_icc.isEnabled() else
+                " No common RGB profile was found. The TIFF will be untagged."),
             "EXR": "32-bit float, linear 0–1 range, for compositing.",
         }[key])
         self.adjustSize()
@@ -164,6 +192,8 @@ class ExportDialog(qtw.QDialog):
             "bit_depth": self.depth_combo.currentData(),
             "quality": self.quality.value(),
             "compression": self.compression.currentData(),
+            "tiff_compression": self.tiff_compression.currentData(),
+            "embed_icc": self.embed_icc.isChecked(),
         }
 
     def accept(self):
@@ -173,6 +203,10 @@ class ExportDialog(qtw.QDialog):
         qs.setValue(f"export/{o['fmt'].lower()}_depth", o["bit_depth"])
         qs.setValue("export/jpeg_quality", o["quality"])
         qs.setValue("export/png_compression", o["compression"])
+        if o["fmt"] == "TIFF":
+            qs.setValue("export/tiff_compression", o["tiff_compression"])
+            if self.embed_icc.isEnabled():
+                qs.setValue("export/embed_icc", o["embed_icc"])
         super().accept()
 
 

@@ -62,6 +62,7 @@ binaries += pyopencl_binaries
 
 # ── Hidden imports ──
 hiddenimports = [
+    'imagecodecs._imcd', 'imagecodecs._shared', 'imagecodecs._shared_cython',
     'src', 'src.settings', 'src.config', 'src.cli', 'src.run',
     'src.algorithms', 'src.algorithms.API', 'src.algorithms.dft_imreg',
     'src.algorithms.stacking_algorithms', 'src.algorithms.stacking_algorithms.cpu',

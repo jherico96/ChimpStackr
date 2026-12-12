@@ -76,7 +76,98 @@ def wait(app, cond, timeout=60):
     return cond()
 
 
+@pytest.mark.parametrize("depth", [8, 16])
+@pytest.mark.parametrize("mode,tag", [("none", 1), ("lzw", 5)])
+def test_tiff_samples(tmp_path, depth, mode, tag):
+    import tifffile
+    from PIL import ImageCms
+    from src.MainWindow.ImageSavingDialog import write_image
+
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    rgb = np.arange(71 * 317 * 3, dtype=np.uint16).reshape(71, 317, 3)
+    rgb[0, :3] = [[65535, 0, 0], [1, 257, 65534], [0, 0, 65535]]
+    stack = rgb[:, :, ::-1].astype(np.float32) / 257
+    expected = rgb if depth == 16 else np.rint(rgb / 257).astype(np.uint8)
+    path = tmp_path / "café.tiff"
+    write_image(path, stack, "TIFF", depth, tiff_compression=mode, icc_profile=profile)
+    with tifffile.TiffFile(path) as tif:
+        page = tif.pages[0]
+        assert not tif.is_bigtiff and tif.byteorder == "<"
+        assert page.photometric == 2 and page.planarconfig == 1
+        assert page.samplesperpixel == 3 and page.bitspersample == depth
+        assert page.compression == tag and 317 not in page.tags
+        assert page.rowsperstrip == 64 and len(page.dataoffsets) == 2
+        assert page.tags[34675].value == profile
+        assert page.dtype == expected.dtype
+        np.testing.assert_array_equal(page.asarray(), expected)
+    decoded = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), -1)
+    np.testing.assert_array_equal(decoded[:, :, ::-1], expected)
+
+
+def test_tiff_preferences(app, tmp_path, monkeypatch):
+    from src.MainWindow.ImageSavingDialog import ExportDialog
+
+    def reopen(available):
+        qs = qtc.QSettings(str(tmp_path / "prefs.ini"), qtc.QSettings.IniFormat)
+        monkeypatch.setitem(settings.globalVars, "QSettings", qs)
+        dlg = ExportDialog((17, 91, 3), has_profile=available)
+        dlg.format_combo.setCurrentIndex(dlg.format_combo.findData("TIFF"))
+        return dlg
+
+    dlg = reopen(True)
+    assert dlg.options()["embed_icc"] and dlg.options()["tiff_compression"] == "none"
+    assert dlg.options()["bit_depth"] == 16
+    dlg.tiff_compression.setCurrentIndex(1)
+    dlg.depth_combo.setCurrentIndex(0)
+    dlg.accept()
+    settings.globalVars["QSettings"].sync()
+    dlg = reopen(False)
+    assert not dlg.embed_icc.isEnabled() and not dlg.options()["embed_icc"]
+    dlg.accept()
+    dlg = reopen(True)
+    assert dlg.options()["embed_icc"] and dlg.options()["bit_depth"] == 8
+    assert dlg.options()["tiff_compression"] == "lzw"
+    dlg.embed_icc.setChecked(False)
+    dlg.accept()
+    settings.globalVars["QSettings"].sync()
+    assert not reopen(True).options()["embed_icc"]
+
+
 class TestWindow:
+    def test_tiff_result_keeps_profile(self, app, window, tmp_path, monkeypatch):
+        import tifffile
+        from PIL import ImageCms
+        from src.MainWindow import ImageSavingDialog as export
+
+        profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+        paths = []
+        for i in range(2):
+            path = tmp_path / f"source{i}.tif"
+            samples = np.random.default_rng(i).integers(65536, size=(128, 192, 3), dtype=np.uint16)
+            tifffile.imwrite(path, samples, photometric="rgb", iccprofile=profile)
+            paths.append(str(path))
+        window.add_paths(paths)
+        assert window.stack_loaded_images()
+        assert wait(app, lambda: not window.is_stacking, 120)
+        result = window.current_result
+        assert result.icc_profile == profile
+        window.qs.setValue("export/format", "TIFF")
+        out = tmp_path / "saved.tif"
+
+        def accept(dialog):
+            assert dialog.embed_icc.isChecked()
+            dialog.accept()
+            return dialog.result()
+
+        monkeypatch.setattr(export.ExportDialog, "exec", accept)
+        monkeypatch.setattr(export, "ask_export_path", lambda *args: str(out))
+        window.export_result()
+        with tifffile.TiffFile(out) as tif:
+            page = tif.pages[0]
+            assert page.tags[34675].value == profile
+            expected = np.rint(np.clip(result.image, 0, 255) * 257).astype(np.uint16)
+            np.testing.assert_array_equal(page.asarray(), expected[:, :, ::-1])
+
     def test_actions_follow_state(self, app, window):
         assert not window.act_stack.isEnabled()
         assert not window.act_export.isEnabled()

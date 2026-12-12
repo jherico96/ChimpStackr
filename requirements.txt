@@ -7,6 +7,9 @@ numpy>=1.23,<3.0
 numba>=0.56
 rawpy>=0.18
 imageio>=2.29
+pillow>=9
+tifffile>=2023.7.10
+imagecodecs>=2023.7.10
 
 # Alignment / FFT
 scipy>=1.10

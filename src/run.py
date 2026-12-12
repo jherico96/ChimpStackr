@@ -156,7 +156,16 @@ def main():
     qApp.setOrganizationName("noah.peeters")
     qApp.setOrganizationDomain("noah.peeters")
     qApp.setApplicationDisplayName("ChimpStackr")
-    settings.globalVars["QSettings"] = qtc.QSettings()
+    directory = os.path.dirname(sys.executable)
+    if getattr(sys, "frozen", False) and os.path.isfile(os.path.join(directory, "portable.flag")):
+        qs = qtc.QSettings(os.path.join(directory, "chimpstackr.ini"), qtc.QSettings.IniFormat)
+        if not qs.contains("updates/auto_check"):
+            qs.setValue("updates/auto_check", 0)
+        if not qs.contains("export/format"):
+            qs.setValue("export/format", "TIFF")
+    else:
+        qs = qtc.QSettings()
+    settings.globalVars["QSettings"] = qs
     settings.globalVars["MainApplication"] = qApp
 
     import src.MainWindow.theme as theme

@@ -42,6 +42,15 @@ pyinstaller chimpstackr.spec --noconfirm
 #   dist/ChimpStackr.app/      -- macOS .app bundle (macOS only)
 ```
 
+### Optional portable settings on Windows
+
+Put an empty `portable.flag` file beside the built `chimpstackr.exe` before
+archiving the folder. Extract to a writable location. With this marker the GUI
+uses `chimpstackr.ini` beside the executable, selects TIFF on first use and
+disables automatic update checks by default. Keep the entire `_internal` folder.
+For OpenEXR support, verify that the selected OpenCV wheel includes its encoder.
+The Windows x64 build was tested with `opencv-python-headless==4.13.0.92`.
+
 ### Verify the build
 
 ```bash

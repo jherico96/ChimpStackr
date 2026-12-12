@@ -19,6 +19,31 @@ CLI_ENV = {k: v for k, v in os.environ.items() if k != "CHIMPSTACKR_OPENCL_ANY_D
 
 
 class TestCLI:
+    def test_hybrid_tiff_options(self, tmp_path):
+        import numpy as np
+        import tifffile
+        from PIL import ImageCms
+
+        profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+        paths = []
+        for i in range(2):
+            rgb = np.random.default_rng(i).integers(65536, size=(128, 192, 3), dtype=np.uint16)
+            path = tmp_path / f"frame{i}.tif"
+            tifffile.imwrite(path, rgb, photometric="rgb", iccprofile=profile)
+            paths.append(str(path))
+        for args, tag in [([], 1), (["--tiff-compression", "lzw", "--no-embed-icc"], 5)]:
+            out = tmp_path / f"out{tag}.tiff"
+            subprocess.run(
+                [sys.executable, "-m", "src.cli", "-i", *paths, "-o", str(out),
+                 "--method", "hybrid", "--cpu", "--bit-depth", "16", "--pyramid-levels", "4", *args],
+                cwd=parentdir, env=CLI_ENV, timeout=120, check=True,
+            )
+            with tifffile.TiffFile(out) as tif:
+                page = tif.pages[0]
+                assert page.compression == tag and page.dtype == np.uint16
+                assert page.tags.valueof(34675) == (None if args else profile)
+                assert page.shape == (128, 192, 3)
+
     def test_cli_stack_only(self):
         """CLI stack-only mode should produce an output file."""
         with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as f:

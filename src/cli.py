@@ -195,7 +195,14 @@ def parse_args():
         default=8,
         help="Output bit depth: 8 (default) or 16. 16-bit supported for PNG and TIFF.",
     )
-    return parser.parse_args()
+    parser.add_argument("--tiff-compression", choices=["none", "lzw"],
+                        help="TIFF compression (default: none for maximum compatibility)")
+    parser.add_argument("--no-embed-icc", action="store_true",
+                        help="Omit the common input RGB profile from TIFF output")
+    args = parser.parse_args()
+    if (args.tiff_compression or args.no_embed_icc) and not args.output.lower().endswith((".tif", ".tiff")):
+        parser.error("TIFF options require a .tif or .tiff output")
+    return args
 
 
 def expand_input_paths(patterns):
@@ -397,7 +404,18 @@ def main():
     elif ext == ".png":
         params = [cv2.IMWRITE_PNG_COMPRESSION, 4]
 
-    success = cv2.imwrite(args.output, result, params)
+    if ext in (".tif", ".tiff"):
+        from src.tiff_export import common_rgb_profile, write_tiff
+        profile = None if args.no_embed_icc else common_rgb_profile(input_paths)
+        if not profile and not args.no_embed_icc:
+            print("No common RGB profile found. Writing untagged TIFF.", file=sys.stderr)
+        try:
+            write_tiff(args.output, result, args.tiff_compression or "none", profile)
+        except Exception as exc:
+            sys.exit(f"Error writing TIFF {args.output}: {exc}")
+        success = True
+    else:
+        success = cv2.imwrite(args.output, result, params)
     if not success:
         print(f"Error: Failed to write output to {args.output}", file=sys.stderr)
         sys.exit(1)
